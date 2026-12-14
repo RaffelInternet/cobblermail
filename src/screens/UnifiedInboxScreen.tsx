@@ -2,18 +2,20 @@ import React from 'react';
 import {
   View, Text, StyleSheet, FlatList, ActivityIndicator, Pressable, TextInput, Alert, AppState,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useHeaderBesideWindowControls } from '../lib/window-controls';
 import { useDensity, useTypography } from '../theme/dynamic';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   Menu, Star, Paperclip, AlertTriangle, Search, X, Square, SquareCheck,
-  Mail as MailIcon, MailOpen, Archive, Trash2, ShieldAlert, ShieldCheck, Folder, Eraser,
+  Mail as MailIcon, MailOpen, Archive, Trash2, ShieldAlert, ShieldCheck, Folder,
+  TrashX,
 } from '../components/icons';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../navigation/types';
 import SenderAvatar from '../components/SenderAvatar';
 import MessagePane from '../components/MessagePane';
 import SidebarDrawer from '../components/SidebarDrawer';
+import { ComposeFab, LIST_BOTTOM_CLEARANCE } from '../components/ComposeFab';
 import { SwipeableRow } from '../components/SwipeableRow';
 import { SwipeLockedFlatList } from '../components/SwipeLockedFlatList';
 import { usePullRefresh } from '../lib/pull-refresh';
@@ -66,6 +68,8 @@ interface Props {
   width: number;
   /** The folder list is docked next to this one, so there is no drawer to open. */
   sidebarDocked: boolean;
+  /** The Mail tab's compose button, as on a folder (#194): writes from the active account. */
+  onComposePress: () => void;
 }
 
 const PAGE_SIZE = 25;
@@ -92,7 +96,8 @@ function rowKey(e: UnifiedEmail): string {
  * A unified view, shown by the Mail tab in place of the folder list (#119):
  * the tab bar stays, and the menu button opens the same folder drawer.
  */
-export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, width, sidebarDocked }: Props) {
+export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, width, sidebarDocked, onComposePress }: Props) {
+  const besideControls = useHeaderBesideWindowControls();
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
@@ -385,6 +390,10 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
     moveUnifiedEmails(targets, 'archive').catch(fail);
     return true;
   };
+  const toInbox = (targets: UnifiedEmail[]) => {
+    removeRows(targets);
+    moveUnifiedEmails(targets, 'inbox', { from: 'archive' }).catch(fail);
+  };
   const spam = (targets: UnifiedEmail[]) => {
     removeRows(targets);
     moveUnifiedEmails(targets, role === 'junk' ? 'inbox' : 'junk', {
@@ -413,7 +422,11 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
 
   const handleSwipe = (email: UnifiedEmail, action: SwipeAction) => {
     switch (action) {
-      case 'archive': if (archiveEnabled && role !== 'archive') void archive([email]); break;
+      case 'archive':
+        if (!archiveEnabled) break;
+        if (role === 'archive') toInbox([email]);
+        else void archive([email]);
+        break;
       case 'delete': void remove([email]); break;
       case 'spam': if (role !== 'sent' && role !== 'drafts') spam([email]); break;
       case 'read': setRead([email], !email.keywords?.$seen); break;
@@ -514,7 +527,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
         leftAction={selectionMode ? 'none' : swipeLeftAction}
         rightAction={selectionMode ? 'none' : swipeRightAction}
         mode={swipeMode}
-        context={{ unread, starred, pinned: !!item.keywords?.$pinned, inJunk: role === 'junk' }}
+        context={{ unread, starred, pinned: !!item.keywords?.$pinned, inJunk: role === 'junk', inArchive: role === 'archive' }}
         onAction={(action) => handleSwipe(item, action)}
       >
         <RowHoverActions
@@ -607,7 +620,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
                   )}
                   {item.sourceFolder && (
                     <View style={styles.sharedBadge}>
-                      <Folder size={10} color={c.mutedForeground} />
+                      <Folder size={12} color={c.mutedForeground} />
                       <Text style={styles.sharedBadgeText} numberOfLines={1}>{item.sourceFolder}</Text>
                     </View>
                   )}
@@ -631,7 +644,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
   const listColumn = (
     <>
       {selectionMode ? (
-        <View style={styles.header}>
+        <View style={besideControls(styles.header)}>
           <Pressable
             onPress={clearSelection}
             style={styles.headerBtn}
@@ -697,7 +710,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
           </Pressable>
         </View>
       ) : (
-        <View style={styles.header}>
+        <View style={besideControls(styles.header)}>
           {!sidebarDocked && (
             <Pressable
               onPress={() => setDrawerOpen(true)}
@@ -721,7 +734,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
               accessibilityLabel={t('mailbox_context_menu.empty_folder', 'Empty folder')}
               testID="unified-empty"
             >
-              <Eraser size={20} color={c.text} />
+              <TrashX size={20} color={c.text} />
             </Pressable>
           )}
           <View style={styles.headerBtn}>
@@ -797,6 +810,7 @@ export default function UnifiedInboxScreen({ navigation, role = 'inbox', view, w
           {...rowHoverListProps}
         />
       )}
+      <ComposeFab onPress={onComposePress} split={layout.isSplit} />
       {!sidebarDocked && <SidebarDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />}
     </>
   );
@@ -872,7 +886,7 @@ function makeStyles(c: ThemePalette) {
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
     loadingText: { ...typography.body, color: c.textSecondary },
     separator: { height: StyleSheet.hairlineWidth, backgroundColor: c.border },
-    listContent: { paddingBottom: 40 },
+    listContent: { paddingBottom: LIST_BOTTOM_CLEARANCE },
     row: {
       flexDirection: 'row',
       gap: spacing.md,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
-import { ArrowLeft, Clock, Send, Pencil, XCircle } from '../icons';
+import { ArrowLeft, Send, Pencil, CalendarClock, CalendarX } from '../icons';
 import type { Email } from '../../api/types';
 import type { ScheduledEmail } from '../../api/email';
 import { spacing, radius, typography, componentSizes, type ThemePalette } from '../../theme/tokens';
@@ -8,6 +8,7 @@ import { useColors } from '../../theme/colors';
 import { useLocaleStore } from '../../stores/locale-store';
 import { useSettingsStore } from '../../stores/settings-store';
 import { MessageContent } from '../email/MessageContent';
+import { useHeaderBesideWindowControls } from '../../lib/window-controls';
 
 interface Props {
   item: ScheduledEmail;
@@ -39,17 +40,18 @@ export function ScheduledMessageView({
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const t = useLocaleStore((s) => s.t);
   const identities = useSettingsStore((s) => s.identities);
+  const besideControls = useHeaderBesideWindowControls();
 
   const actions = [
     { key: 'send', label: t('email_viewer.send_now', 'Send now'), icon: Send, onPress: onSendNow },
-    { key: 'reschedule', label: t('email_viewer.reschedule_send', 'Reschedule'), icon: Clock, onPress: onReschedule },
+    { key: 'reschedule', label: t('email_viewer.reschedule_send', 'Reschedule'), icon: CalendarClock, onPress: onReschedule },
     { key: 'edit', label: t('email_viewer.cancel_and_edit', 'Cancel and edit'), icon: Pencil, onPress: onEdit },
-    { key: 'cancel', label: t('email_viewer.cancel_scheduled_send', 'Cancel send'), icon: XCircle, onPress: onCancelSend, destructive: true },
+    { key: 'cancel', label: t('email_viewer.cancel_scheduled_send', 'Cancel send'), icon: CalendarX, onPress: onCancelSend, destructive: true },
   ];
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={besideControls(styles.header)}>
         <Pressable
           onPress={onBack}
           style={styles.headerBtn}
@@ -66,7 +68,7 @@ export function ScheduledMessageView({
 
       <View style={styles.banner} accessibilityRole="summary">
         <View style={styles.bannerRow}>
-          <Clock size={16} color={c.primary} />
+          <CalendarClock size={16} color={c.primary} />
           <Text style={styles.bannerText}>
             {t('email_viewer.scheduled_banner', 'Scheduled to send at {date}', { date: formatWhen(item.sendAt) })}
           </Text>

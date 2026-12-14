@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Pressable, TextInput, Keyboard, Dimensions } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useHeaderBesideWindowControls } from '../lib/window-controls';
 import { useKeyboardObstruction } from '../lib/use-keyboard-obstruction';
 import { useLayout } from '../lib/use-layout';
 import { confirmSignOut } from '../lib/sign-out-confirm';
 import {
   Accessibility, ArrowLeft, LogOut, Search, X, ChevronRight,
-  Palette, User, Shield, UserPen, Palmtree, Calendar,
-  Filter, FileText, FolderOpen, Tags, HardDrive,
-  BookUser, PanelLeftClose, Bell, RefreshCw,
-  LayoutGrid, BookOpen, PenLine, EyeOff, Languages, Info, Download, KeyRound,
-  Database, Bug, Scale, Users, RotateCcw,
+  Palette, User, Shield, Palmtree, Calendar,
+  Users, Bell,
+  BookOpen, Languages, Info, Download,
+  Database,
+  Folder, Grid3x3,
+  FilterCog, Restore,
+  LayoutTemplate, Lock, Id,
+  HandStop, ColorSwatch, Layout, PenSquare, Tag, Share, Tool, CircleArrowUp, License,
   type AppIcon,
 } from '../components/icons';
 import { spacing, radius, typography, componentSizes, type ThemePalette } from '../theme/tokens';
@@ -112,47 +116,47 @@ const GROUP_ORDER: TabGroup[] = ['general', 'appearance', 'mail', 'privacy', 'ap
 const TABS: TabDef[] = [
   // General
   { id: 'account',         label: 'Account',            icon: User,           group: 'general',    implemented: true  },
-  { id: 'sharing',         label: 'Sharing',            icon: Users,          group: 'general',    implemented: true  },
+  { id: 'sharing',         label: 'Sharing',            icon: Share,          group: 'general',    implemented: true  },
   { id: 'language',        label: 'Language, region & time', icon: Languages,      group: 'general',    implemented: true  },
   { id: 'notifications',   label: 'Notifications',      icon: Bell,           group: 'general',    implemented: true  },
   { id: 'accessibility',   label: 'Accessibility',      icon: Accessibility,  group: 'general',    implemented: true  },
 
   // Appearance
   { id: 'appearance',      label: 'Appearance',         icon: Palette,        group: 'appearance', implemented: true  },
-  { id: 'layout',          label: 'Layout',             icon: LayoutGrid,     group: 'appearance', implemented: true  },
+  { id: 'layout',          label: 'Layout',             icon: Layout,         group: 'appearance', implemented: true  },
 
   // Mail
   { id: 'reading',         label: 'Reading',            icon: BookOpen,       group: 'mail',       implemented: true  },
-  { id: 'composing',       label: 'Composing',          icon: PenLine,        group: 'mail',       implemented: true  },
-  { id: 'identities',      label: 'Identities',         icon: UserPen,        group: 'mail',       implemented: true  },
+  { id: 'composing',       label: 'Composing',          icon: PenSquare,      group: 'mail',       implemented: true  },
+  { id: 'identities',      label: 'Identities',         icon: Id,             group: 'mail',       implemented: true  },
   { id: 'vacation',        label: 'Out of office',      icon: Palmtree,       group: 'mail',       implemented: true  },
-  { id: 'filters',         label: 'Filters',            icon: Filter,         group: 'mail',       implemented: true  },
-  { id: 'recovery',        label: 'Recover deleted items', icon: RotateCcw,   group: 'mail',       implemented: true  },
-  { id: 'templates',       label: 'Templates',          icon: FileText,       group: 'mail',       implemented: true  },
-  { id: 'folders',         label: 'Folders',            icon: FolderOpen,     group: 'mail',       implemented: true  },
-  { id: 'keywords',        label: 'Tags',               icon: Tags,           group: 'mail',       implemented: true  },
+  { id: 'filters',         label: 'Filters',            icon: FilterCog,      group: 'mail',       implemented: true  },
+  { id: 'recovery',        label: 'Recover deleted items', icon: Restore,     group: 'mail',       implemented: true  },
+  { id: 'templates',       label: 'Templates',          icon: LayoutTemplate, group: 'mail',       implemented: true  },
+  { id: 'folders',         label: 'Folders',            icon: Folder,         group: 'mail',       implemented: true  },
+  { id: 'keywords',        label: 'Tags',               icon: Tag,            group: 'mail',       implemented: true  },
   { id: 'downloads',       label: 'Downloads',          icon: Download,       group: 'mail',       implemented: true  },
 
   // Privacy & Security
   { id: 'security',        label: 'Security',           icon: Shield,         group: 'privacy',    implemented: true  },
-  { id: 'content_senders', label: 'Content & senders',  icon: EyeOff,         group: 'privacy',    implemented: true  },
+  { id: 'content_senders', label: 'Content & senders',  icon: HandStop,       group: 'privacy',    implemented: true  },
   // PGP and S/MIME keys (#58); the webmail has them in its plugins' settings.
-  { id: 'encryption',      label: 'Encryption',         icon: KeyRound,       group: 'privacy',    implemented: true  },
+  { id: 'encryption',      label: 'Encryption',         icon: Lock,           group: 'privacy',    implemented: true  },
 
   // Apps
   { id: 'calendar',        label: 'Calendar',           icon: Calendar,       group: 'apps',       implemented: true  },
-  { id: 'contacts',        label: 'Contacts',           icon: BookUser,       group: 'apps',       implemented: true  },
-  { id: 'files',           label: 'Files',              icon: HardDrive,      group: 'apps',       implemented: true  },
-  { id: 'sidebar_apps',    label: 'Sidebar apps',       icon: PanelLeftClose, group: 'apps',       implemented: true  },
+  { id: 'contacts',        label: 'Contacts',           icon: Users,       group: 'apps',       implemented: true  },
+  { id: 'files',           label: 'Files',              icon: Folder,         group: 'apps',       implemented: true  },
+  { id: 'sidebar_apps',    label: 'Sidebar apps',       icon: Grid3x3,        group: 'apps',       implemented: true  },
 
   // Advanced. Plugins come from the webmail, so the app has no page for them.
-  { id: 'themes',          label: 'Themes',             icon: Palette,        group: 'advanced',   implemented: true  },
+  { id: 'themes',          label: 'Themes',             icon: ColorSwatch,    group: 'advanced',   implemented: true  },
   { id: 'about_data',      label: 'Storage & backup',   icon: Database,       group: 'advanced',   implemented: true  },
-  { id: 'updates',         label: 'Updates',            icon: RefreshCw,      group: 'advanced',   implemented: true  },
+  { id: 'updates',         label: 'Updates',            icon: CircleArrowUp,  group: 'advanced',   implemented: true  },
   { id: 'about',           label: 'About',              icon: Info,           group: 'advanced',   implemented: true  },
-  { id: 'debug',           label: 'Troubleshooting',    icon: Bug,            group: 'advanced',   implemented: true, hidden: true, parent: 'about_data' },
-  { id: 'licences',        label: 'Open-source licenses', icon: Scale,        group: 'advanced',   implemented: true, hidden: true, parent: 'about' },
-  { id: 'privacy',         label: 'Privacy',            icon: Shield,         group: 'advanced',   implemented: true, hidden: true, parent: 'about' },
+  { id: 'debug',           label: 'Troubleshooting',    icon: Tool,           group: 'advanced',   implemented: true, hidden: true, parent: 'about_data' },
+  { id: 'licences',        label: 'Open-source licenses', icon: License,      group: 'advanced',   implemented: true, hidden: true, parent: 'about' },
+  { id: 'privacy',         label: 'Privacy',            icon: HandStop,       group: 'advanced',   implemented: true, hidden: true, parent: 'about' },
 ];
 
 // Labels of the pages that aren't in the webmail catalog under settings.tabs.
@@ -223,6 +227,7 @@ interface SettingsScreenProps {
 }
 
 export default function SettingsScreen({ onLogout, onBack, onTabSelect }: SettingsScreenProps) {
+  const besideControls = useHeaderBesideWindowControls();
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const [selectedTab, setSelectedTab] = useState<Tab | null>(null);
@@ -487,7 +492,7 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
 
     return (
       <SafeAreaView style={styles.container} edges={isSplit ? ['top', 'right'] : ['top', 'left', 'right']}>
-        <View style={[styles.header, (!isSplit || tabDef.parent) && styles.headerWithBack]}>
+        <View style={besideControls([styles.header, (!isSplit || tabDef.parent) && styles.headerWithBack])}>
           {(!isSplit || tabDef.parent) && (
             <Pressable
               onPress={closePane}
@@ -540,7 +545,7 @@ export default function SettingsScreen({ onLogout, onBack, onTabSelect }: Settin
     <SafeAreaView style={styles.container} edges={isSplit ? ['top', 'left'] : ['top', 'left', 'right']}>
       {/* Settings is a tab root, so the back button is only rendered when a
           parent passes onBack (it'd otherwise lead nowhere). */}
-      <View style={[styles.header, onBack && styles.headerWithBack]}>
+      <View style={besideControls([styles.header, onBack && styles.headerWithBack])}>
         {onBack && (
           <Pressable
             onPress={onBack}

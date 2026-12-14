@@ -2,9 +2,10 @@ import React from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, Animated, Easing, Alert, ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../lib/window-controls';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Upload, X, Check, FileText, AlertTriangle, BookUser } from '../icons';
+import { Upload, X, Check, FileText, AlertTriangle, Book } from '../icons';
 import type { ContactCard } from '../../api/types';
 import { parseVCard, detectDuplicates } from '../../lib/vcard';
 import { getContactDisplayName, getContactPrimaryEmail } from '../../lib/contact-utils';
@@ -217,7 +218,7 @@ export default function ContactImportSheet({
           {result !== null ? (
             <View style={styles.center}>
               <View style={styles.successBadge}>
-                <Check size={26} color={c.primaryForeground} />
+                <Check size={40} color={c.primaryForeground} />
               </View>
               <Text style={styles.successText}>
                 {t('contacts.import.success', '{count, plural, one {1 contact imported} other {# contacts imported}}', { count: result.imported })}
@@ -276,7 +277,7 @@ export default function ContactImportSheet({
                 disabled={!onChangeTarget}
                 accessibilityRole={onChangeTarget ? 'button' : undefined}
               >
-                <BookUser size={16} color={c.textSecondary} />
+                <Book size={16} color={c.textSecondary} />
                 <Text style={styles.targetText} numberOfLines={1}>
                   {targetBookName
                     ? t('contacts.import.into_named', 'Import into {name}', { name: targetBookName })
@@ -318,7 +319,7 @@ export default function ContactImportSheet({
                       accessibilityState={{ checked: isSelected }}
                     >
                       <View style={[styles.checkbox, isSelected && styles.checkboxOn]}>
-                        {isSelected && <Check size={13} color={c.primaryForeground} />}
+                        {isSelected && <Check size={14} color={c.primaryForeground} />}
                       </View>
                       <FileText size={16} color={c.textMuted} />
                       <View style={{ flex: 1, minWidth: 0 }}>

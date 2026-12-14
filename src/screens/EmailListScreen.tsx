@@ -4,12 +4,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as DocumentPicker from 'expo-document-picker';
 import {
-  Search, SquarePen, Filter, Square, SquareCheck, Minus, X,
-  Star, Paperclip, Mail as MailIcon, MailOpen, Trash2, RotateCcw, CalendarDays,
+  Search, Filter, Square, SquareCheck, Minus, X,
+  Star, Paperclip, Mail as MailIcon, MailOpen, Trash2, RotateCcw,
   Archive, FolderInput, Tag, Import, ArrowDownWideNarrow, ArrowUpNarrowWide,
-  Pin, Reply, Forward, ShieldAlert, ShieldCheck, Folder, ArrowUpDown, Check, Globe, MoreVertical,
+  Pin, Reply, Forward, ShieldAlert, ShieldCheck, Folder, ArrowUpDown, Check, MoreVertical,
+  Upload, Restore,
+  Calendar,
 } from '../components/icons';
 import { HeaderMenuButton, screenHeaderRow } from '../components/ScreenHeader';
+import { ComposeFab, LIST_BOTTOM_CLEARANCE } from '../components/ComposeFab';
 import { GlobalSearchSheet } from '../components/search/GlobalSearchSheet';
 import { ActionSheet } from '../components/email/ActionSheet';
 import { SORT_CHOICES, sortChoiceChanges, sortChoiceFor, type SortChoiceKey } from '../lib/sort-choices';
@@ -62,7 +65,6 @@ import { ROW_PRESS_DELAY_MS } from '../components/swipe-gesture';
 import { usePullRefresh } from '../lib/pull-refresh';
 import { refreshWithSession } from '../lib/session-recovery';
 import { useLayout } from '../lib/use-layout';
-import { useSendUndoStore } from '../stores/send-undo-store';
 import { useLocaleStore } from '../stores/locale-store';
 import { useSearchHistoryStore } from '../stores/search-history-store';
 import { useContactsStore } from '../stores/contacts-store';
@@ -108,6 +110,7 @@ import { setPromptListColumn } from '../lib/push-prompt-frame';
 import { OrgAnnouncementBanner } from '../components/OrgAnnouncementBanner';
 import { RefusedAccountPrompt } from '../components/RefusedAccountPrompt';
 import { useRefusedActiveAccount } from '../lib/refused-accounts';
+import { useHeaderBesideWindowControls, useHeaderLeading, useInsetsBelowWindowControls } from '../lib/window-controls';
 
 // The server refuses keywords per message (a read-only shared folder;
 // Stalwart 1.0: over 128 bytes, or more than 100 on one message), and the
@@ -418,6 +421,7 @@ const EmailListItem = React.memo(function EmailListItem({
   swipeRightAction,
   swipeMode,
   inJunk,
+  archiveOpen,
   onSwipe,
   hoverActions,
   appearing,
@@ -427,6 +431,7 @@ const EmailListItem = React.memo(function EmailListItem({
   swipeRightAction: SwipeAction;
   swipeMode: SwipeMode;
   inJunk: boolean;
+  archiveOpen: boolean;
   onSwipe: (id: string, action: SwipeAction) => void;
   /** Quick actions shown under a mouse pointer; handled like swipes. */
   hoverActions: readonly RowHoverAction[];
@@ -436,9 +441,10 @@ const EmailListItem = React.memo(function EmailListItem({
   const unread = isUnread(item);
   const starred = isStarred(item);
   const pinned = isPinned(item);
+  const inArchive = archiveOpen && !item.jmapAccountId;
   const context = React.useMemo(
-    () => ({ unread, starred, pinned, inJunk }),
-    [unread, starred, pinned, inJunk],
+    () => ({ unread, starred, pinned, inJunk, inArchive }),
+    [unread, starred, pinned, inJunk, inArchive],
   );
   const key = rowKeyOf(item);
   const onAction = React.useCallback(
@@ -506,9 +512,6 @@ function EmailRowSeparator() {
 // Rows of a list spanning accounts can share an id (#1082).
 const emailKeyExtractor = rowKeyOf;
 
-/** Height of the undo bar plus a gap, for lifting the compose button. */
-const UNDO_BAR_CLEARANCE = 60;
-
 const LOGO_ON_LIGHT = require('../../assets/logos/Cobbler Mail Logo Color.png');
 const LOGO_ON_DARK = require('../../assets/logos/Cobbler Mail Logo White.png');
 
@@ -533,6 +536,9 @@ export default function EmailListScreen({
   sidebarDocked = false,
   covered = false,
 }: EmailListScreenProps) {
+  const besideControls = useHeaderBesideWindowControls();
+  const headerLeading = useHeaderLeading();
+  const insetsBelowControls = useInsetsBelowWindowControls();
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   // The navigator's safe-area provider knows the insets on the first render;
@@ -541,8 +547,6 @@ export default function EmailListScreen({
   const insets = useSafeAreaInsets();
   const { t } = useLocaleStore();
   const resolvedTheme = useResolvedTheme();
-  // The undo bar floats over the list's bottom right on a phone (on a split
-  // layout it sits over the reading pane instead).
   const windowLayout = useLayout();
   const { shortHeight, widthClass } = windowLayout;
   // In a split view the push prompt floats in this column, not over the
@@ -563,9 +567,6 @@ export default function EmailListScreen({
     return () => setPromptListColumn(null);
   }, [reportListColumn]);
   const selectionCountOnly = isSplit || widthClass === 'compact';
-  const listUndo = useEmailStore((s) => s.pendingUndo != null);
-  const sendUndo = useSendUndoStore((s) => s.pending != null);
-  const undoBarUp = !isSplit && (listUndo || sendUndo);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = React.useState(false);
   const emails = useEmailStore((s) => s.emails);
@@ -769,6 +770,12 @@ export default function EmailListScreen({
     () => findArchiveMailbox(scopedMailboxes)?.id ?? null,
     [scopedMailboxes],
   );
+  const inboxMailboxId = React.useMemo(
+    () => scopedMailboxes.find((m) => m.role === 'inbox')?.id ?? null,
+    [scopedMailboxes],
+  );
+  const archiveOpen = archiveMailboxId != null && currentMailboxId === archiveMailboxId && inboxMailboxId != null
+    && (rowScope === 'current' || rowScope === archiveMailboxId);
   // As the Archive swipe: without an Archive folder the store makes one (#1176).
   const hoverActions = React.useMemo(
     () => rowHoverActions(archiveEnabled && currentMailboxId !== archiveMailboxId),
@@ -953,8 +960,10 @@ export default function EmailListScreen({
     };
     switch (action) {
       case 'archive':
-        // Without an Archive folder the store makes one (webmail #1176).
-        if (currentMailboxId !== archiveMailboxId) {
+        if (archiveOpen && inboxMailboxId && !email.jmapAccountId) {
+          reportFailure(leave(moveEmailsToMailbox(idsForRow(id), inboxMailboxId)));
+        } else if (currentMailboxId !== archiveMailboxId) {
+          // Without an Archive folder the store makes one (webmail #1176).
           const ids = idsForRow(id);
           reportFailure(leave(confirmMailRemoval('archive', ids.length, t).then((ok) => {
             if (!ok) return undefined;
@@ -995,8 +1004,8 @@ export default function EmailListScreen({
         break;
     }
   }, [
-    currentMailboxId, archiveMailboxId, junkMailboxId, currentRole, inJunk,
-    archiveEmailAction, archiveEmailsBatch, deleteIds, markSpam, unmarkSpam, idsForRow,
+    currentMailboxId, archiveMailboxId, archiveOpen, inboxMailboxId, junkMailboxId, currentRole, inJunk,
+    archiveEmailAction, archiveEmailsBatch, moveEmailsToMailbox, deleteIds, markSpam, unmarkSpam, idsForRow,
     markRead, markUnread, toggleStar, togglePin, t, departures,
   ]);
 
@@ -1020,6 +1029,7 @@ export default function EmailListScreen({
           swipeRightAction={selectionMode ? 'none' : swipeRightAction}
           swipeMode={swipeMode}
           inJunk={inJunk}
+          archiveOpen={archiveOpen}
           onSwipe={handleRowSwipe}
           appearing={isAppearing(rowKeyOf(item))}
           hoverActions={selectionMode ? NO_HOVER_ACTIONS : hoverActions}
@@ -1047,7 +1057,7 @@ export default function EmailListScreen({
       selectedIds, activeRowKey, selectionMode, handleRowPress, toggleSelect, swipeLeftAction, swipeRightAction,
       swipeMode, handleRowSwipe, hoverActions, disableThreading, rowFlags, rowTagIds, threadCountFor,
       showPreview, showRecipientFor, formatAddress, keywordDefsByAccount, folderKeywordDefs, inJunk, showAvatarsInJunk,
-      loadAttachments, openAttachment, showAttachmentChips, isAppearing,
+      loadAttachments, openAttachment, showAttachmentChips, isAppearing, archiveOpen,
     ],
   );
   const handleEndReached = React.useCallback(() => { void loadMoreEmails(); }, [loadMoreEmails]);
@@ -1391,7 +1401,7 @@ export default function EmailListScreen({
   const filterWindowKnown = filterWindow.width === windowWidth && filterWindow.now > 0;
   const filterFrame = filterSheetFrame(
     filterWindowKnown ? filterWindow.now : windowHeight,
-    insets.top,
+    insetsBelowControls.top,
     insets.bottom,
     keyboardHeight,
     spacing.lg,
@@ -1497,7 +1507,7 @@ export default function EmailListScreen({
     ...(restoreTo ? [{
       key: 'restore' as const,
       label: t('recover_deleted.restore', 'Restore'),
-      icon: <RotateCcw size={20} color={c.text} />,
+      icon: <Restore size={20} color={c.text} />,
       onPress: () => handleBatchMovePick(restoreTo),
     }] : []),
     {
@@ -1560,7 +1570,7 @@ export default function EmailListScreen({
   const toolbarFit = fitToolbarActions(selectionActions.map((a) => a.key), {
     width: selectionBarWidth,
     // Padding (sm each side), the close button and the count (min 24 + xs each side).
-    reserved: spacing.sm * 2 + componentSizes.buttonLg + 24 + spacing.xs * 2,
+    reserved: spacing.sm * 2 + headerLeading + componentSizes.buttonLg + 24 + spacing.xs * 2,
     button: componentSizes.buttonLg,
     overflowOrder: ['spam', 'tag', 'star', 'unread', 'read', 'move', 'restore', 'archive', 'delete'],
   });
@@ -1662,7 +1672,7 @@ export default function EmailListScreen({
         // kept the "1 email selected" label for screen readers.
         <View
           key="selection-header"
-          style={[styles.header, styles.selectionHeader]}
+          style={besideControls([styles.header, styles.selectionHeader])}
           onLayout={(e) => setSelectionBarWidth(e.nativeEvent.layout.width)}
         >
           <Pressable
@@ -1710,7 +1720,7 @@ export default function EmailListScreen({
           ) : null}
         </View>
       ) : (
-        <View key="header" style={[styles.header, sidebarDocked && styles.headerWithoutMenu]}>
+        <View key="header" style={besideControls([styles.header, sidebarDocked && styles.headerWithoutMenu])}>
           {!sidebarDocked && (
             <HeaderMenuButton
               onPress={() => setDrawerOpen(true)}
@@ -1734,7 +1744,7 @@ export default function EmailListScreen({
             {importing ? (
               <ActivityIndicator size="small" color={c.textMuted} />
             ) : (
-              <Import size={20} color={c.textMuted} />
+              <Upload size={20} color={c.textMuted} />
             )}
           </Pressable>
           <Image
@@ -1760,7 +1770,7 @@ export default function EmailListScreen({
             accessibilityRole="button"
             testID="search-everything"
           >
-            <Globe size={12} color={c.textMuted} />
+            <Search size={12} color={c.textMuted} />
             <Text style={styles.recentSearchText} numberOfLines={1}>{t('global_search.title', 'Search everything')}</Text>
           </Pressable>
           {!searchInput.trim() && recentSearches.length > 0 && (
@@ -1814,7 +1824,7 @@ export default function EmailListScreen({
         <View style={styles.filterChipsRow}>
           {searchEverythingAt === 'chips' ? (
             <FilterChip
-              icon={<Globe size={12} color={c.textSecondary} />}
+              icon={<Search size={12} color={c.textSecondary} />}
               label={t('global_search.title', 'Search everything')}
               onPress={openSearchEverything}
             />
@@ -1874,14 +1884,14 @@ export default function EmailListScreen({
           ) : null}
           {filters.dateAfter ? (
             <FilterChip
-              icon={<CalendarDays size={12} color={c.textSecondary} />}
+              icon={<Calendar size={12} color={c.textSecondary} />}
               label={t('email_list.filter_chip', '{field}: {value}', { field: t('advanced_search.date_after', 'After'), value: filters.dateAfter })}
               onRemove={() => setFilterField('dateAfter', undefined)}
             />
           ) : null}
           {filters.dateBefore ? (
             <FilterChip
-              icon={<CalendarDays size={12} color={c.textSecondary} />}
+              icon={<Calendar size={12} color={c.textSecondary} />}
               label={t('email_list.filter_chip', '{field}: {value}', { field: t('advanced_search.date_before', 'Before'), value: filters.dateBefore })}
               onRemove={() => setFilterField('dateBefore', undefined)}
             />
@@ -2069,24 +2079,7 @@ export default function EmailListScreen({
         />
       )}
 
-      {/* Compose FAB - matches webmail mobile: PenSquare, h-14 w-14, rounded-full, shadow-lg */}
-      <Pressable
-        onPress={() => {
-          perfStart('compose-open');
-          onComposePress?.();
-        }}
-        style={({ pressed }) => [
-          styles.fab,
-          // Lifted over the phone's undo bar, which used to cover it.
-          undoBarUp && { bottom: spacing.lg + UNDO_BAR_CLEARANCE },
-          { right: spacing.lg + insets.right },
-          pressed && styles.fabPressed,
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={t('sidebar.mobile.compose', 'Compose')}
-      >
-        <SquarePen size={24} color={c.background} />
-      </Pressable>
+      <ComposeFab onPress={() => onComposePress?.()} split={isSplit} />
 
       {!sidebarDocked && <SidebarDrawer visible={drawerOpen} onClose={() => setDrawerOpen(false)} />}
       <GlobalSearchSheet
@@ -2236,7 +2229,7 @@ export default function EmailListScreen({
                         style={styles.filterDateButton}
                         onPress={() => setDatePickerField('dateAfter')}
                       >
-                        <CalendarDays size={14} color={c.textMuted} />
+                        <Calendar size={14} color={c.textMuted} />
                         <Text style={[styles.filterDateText, !filters.dateAfter && styles.filterDateTextEmpty]}>
                           {filters.dateAfter || 'YYYY-MM-DD'}
                         </Text>
@@ -2258,7 +2251,7 @@ export default function EmailListScreen({
                         style={styles.filterDateButton}
                         onPress={() => setDatePickerField('dateBefore')}
                       >
-                        <CalendarDays size={14} color={c.textMuted} />
+                        <Calendar size={14} color={c.textMuted} />
                         <Text style={[styles.filterDateText, !filters.dateBefore && styles.filterDateTextEmpty]}>
                           {filters.dateBefore || 'YYYY-MM-DD'}
                         </Text>
@@ -2525,7 +2518,7 @@ function FilterChip({
           accessibilityRole="button"
           accessibilityLabel={t('email_list.remove_filter', 'Remove filter {label}', { label })}
         >
-          <X size={11} color={c.textMuted} />
+          <X size={12} color={c.textMuted} />
         </Pressable>
       ) : null}
     </Pressable>
@@ -2937,7 +2930,7 @@ function makeStyles(c: ThemePalette) {
   },
 
   // Email list - matches web email-list-item
-  listContent: { paddingBottom: 100 },
+  listContent: { paddingBottom: LIST_BOTTOM_CLEARANCE },
   emailRow: {
     flexDirection: 'row',
     paddingHorizontal: spacing.lg,      // px-4 = 16px
@@ -3057,27 +3050,6 @@ function makeStyles(c: ThemePalette) {
   tagText: { ...typography.small, fontWeight: '500' },
   separator: { height: 0 }, // borders are on rows now
 
-  // Compose FAB - matches webmail: absolute bottom-4 right-4, h-14 w-14, rounded-full, bg-primary, shadow-lg
-  fab: {
-    position: 'absolute',
-    right: spacing.lg,               // right-4
-    bottom: spacing.lg,              // bottom-4
-    width: componentSizes.fab,       // 56px (h-14)
-    height: componentSizes.fab,      // 56px (w-14)
-    borderRadius: radius.full,       // rounded-full (circle)
-    backgroundColor: c.text,    // white - matches webmail mobile FAB
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4.65,
-    zIndex: 40,                      // z-40
-  },
-  fabPressed: {
-    opacity: 0.9,
-  },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',

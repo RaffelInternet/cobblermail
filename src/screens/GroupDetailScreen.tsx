@@ -2,12 +2,12 @@ import React from 'react';
 import {
   View, Text, StyleSheet, Pressable, FlatList, Alert,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useHeaderBesideWindowControls } from '../lib/window-controls';
 import { useInPane } from '../navigation/pane';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
-  ArrowLeft, Edit2, Trash2, Plus, Users, Mail, UserMinus,
+  ArrowLeft, Edit2, Trash2, Plus, UsersGroup, Mail, UserMinus,
 } from '../components/icons';
 import type { RootStackParamList } from '../navigation/types';
 import type { ContactCard } from '../api/types';
@@ -31,6 +31,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList, 'GroupDetail'>;
 type Route = RouteProp<RootStackParamList, 'GroupDetail'>;
 
 export default function GroupDetailScreen() {
+  const besideControls = useHeaderBesideWindowControls();
   const c = useColors();
   const styles = React.useMemo(() => makeStyles(c), [c]);
   const navigation = useNavigation<Nav>();
@@ -63,7 +64,7 @@ export default function GroupDetailScreen() {
   if (!group) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-        <View style={styles.header}>
+        <View style={besideControls(styles.header)}>
           <Pressable
             onPress={() => navigation.goBack()}
             style={styles.headerBtn}
@@ -134,7 +135,7 @@ export default function GroupDetailScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      <View style={[styles.header, inPane && styles.headerInPane]}>
+      <View style={besideControls([styles.header, inPane && styles.headerInPane])}>
         {/* In a split view's pane the list is right next to it: no back. */}
         {!inPane && (
           <Pressable
@@ -172,7 +173,7 @@ export default function GroupDetailScreen() {
 
       <View style={styles.hero}>
         <View style={styles.heroIcon}>
-          <Users size={32} color={c.primary} />
+          <UsersGroup size={32} color={c.primary} />
         </View>
         <Text style={styles.heroName}>{name}</Text>
         <Text style={styles.heroSubtitle}>
@@ -220,7 +221,7 @@ export default function GroupDetailScreen() {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Users size={40} color={c.surfaceActive} />
+            <UsersGroup size={40} color={c.surfaceActive} />
             <Text style={styles.emptyTitle}>{t('contacts.groups.no_members', 'No members in this group')}</Text>
             <Text style={styles.emptySubtitle}>{t('contacts.groups.no_members_hint', 'Tap "Add member" to get started')}</Text>
           </View>

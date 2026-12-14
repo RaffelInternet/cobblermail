@@ -2,16 +2,18 @@ import React from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
   Modal, useWindowDimensions, Animated, Easing, Alert, FlatList,
-  Keyboard, Dimensions, Platform,
+  Keyboard, Dimensions, Platform, PixelRatio,
 } from 'react-native';
 import type { LayoutChangeEvent, NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useHeaderBesideWindowControls, useHeaderLeading } from '../lib/window-controls';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   ArrowLeft, Star, Trash2, MoreVertical, Reply, ReplyAll, Forward,
   ChevronLeft, ChevronRight, Archive, Mail, MailOpen,
   FolderInput, ShieldAlert, ShieldCheck, X, Check,
-  Code, Download, Tag, Sun, Moon, FileInput, UserRoundPlus, Filter, FileText, Type, RotateCcw,
+  Code, Download, Tag, Sun, Moon, FileText, Type,
+  MailForward, FishHook, FilterCog, User, Restore,
 } from '../components/icons';
 import { pickEmailBody } from '../lib/email-body';
 import { confirmMailRemoval } from '../lib/mail-removal-confirm';
@@ -51,6 +53,7 @@ import { useKeywordsStore, useAccountKeywordDefs, keywordToken, type KeywordDef 
 import { useSheetDrag } from '../lib/use-sheet-drag';
 import { useKeyboardObstruction } from '../lib/use-keyboard-obstruction';
 import { useLayout } from '../lib/use-layout';
+import { READING_CARD_GUTTER, mailTextFactor, readingLayout } from '../lib/mail-reading';
 import { useLocaleStore } from '../stores/locale-store';
 import {
   findArchiveMailbox, findTrashMailbox, mailboxAccountId, mailboxesOfAccount, mailboxOfEmail,
@@ -69,6 +72,9 @@ import { MODAL_ORIENTATIONS } from '../lib/modal-orientations';
 import { useSheetInsets } from '../lib/use-layout';
 import { useSheetBottomInset } from '../lib/sheet-bottom-inset';
 import { Watermark } from '../components/Watermark';
+import { createPaneSwipeGuard } from '../lib/body-swipe';
+
+const TOOLBAR_ACTION_MIN = 48;
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EmailThread'> & {
   /** Shown in a split view's detail pane: no back button. */
@@ -110,6 +116,8 @@ export default function EmailThreadScreen(props: Props) {
 }
 
 function EmailViewer({ route, navigation, embedded = false, onActiveChange }: Props) {
+  const besideControls = useHeaderBesideWindowControls();
+  const headerLeading = useHeaderLeading();
   const c = useColors();
   const scaledType = useTypography();
   const styles = React.useMemo(() => makeStyles(c, scaledType), [c, scaledType]);
@@ -823,8 +831,11 @@ function EmailViewer({ route, navigation, embedded = false, onActiveChange }: Pr
   const kbObstruction = useKeyboardObstruction(insets.bottom);
 
   // Drop optional toolbar buttons on narrow screens.
-  const showMarkUnread = windowWidth >= 340;
-  const showArchive = windowWidth >= 400 && canArchive;
+  const toolbarWidth = windowWidth - headerLeading;
+  const toolbarFits = (optional: number) => headerLeading === 0
+    || spacing.sm * 2 + (embedded ? 0 : componentSizes.buttonLg) + (relocatedActions.length + 3 + optional) * TOOLBAR_ACTION_MIN <= toolbarWidth;
+  const showMarkUnread = toolbarWidth >= 340 && toolbarFits(1);
+  const showArchive = toolbarWidth >= 400 && canArchive && toolbarFits(showMarkUnread ? 2 : 1);
 
   // The active message read as plain text, and whether it has HTML to switch from.
   const activePlainView = email ? plainOverrides[email.id] ?? plainTextMode : false;
@@ -838,7 +849,7 @@ function EmailViewer({ route, navigation, embedded = false, onActiveChange }: Pr
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       {/* Toolbar */}
-      <View style={[styles.toolbar, embedded && styles.toolbarEmbedded]}>
+      <View style={besideControls([styles.toolbar, embedded && styles.toolbarEmbedded])}>
         {!embedded && (
           <Pressable
             onPress={() => navigation.goBack()}
@@ -1160,6 +1171,11 @@ function EmailPane({
   const t = useLocaleStore((s) => s.t);
   // The quick reply box can be turned off (webmail #1370).
   const quickReplyEnabled = useSettingsStore((s) => s.quickReplyEnabled);
+  const readingWidth = useSettingsStore((s) => s.readingWidth);
+  const layout = useLayout();
+  const scaledType = useTypography();
+  const textFactor = mailTextFactor(scaledType.body.fontSize / tokenTypography.body.fontSize, PixelRatio.getFontScale());
+  const reading = readingLayout(readingWidth, layout, textFactor);
   // An encrypted message whose sender obscured the subject (RFC 9788).
   const protectedSubject = useProtectedSubject(email);
   // Freeze the pane's vertical scroll while a pinch is in flight so a two-
@@ -1224,6 +1240,7 @@ function EmailPane({
   const scrollRef = React.useRef<ScrollView>(null);
   const isInputFocused = React.useRef(false);
   const cardsTopRef = React.useRef(0);
+  const cardFrameTopRef = React.useRef(0);
   // The cards above the open one settle over a few frames (their rows fill
   // in), so the reveal waits until the open card stops moving, gives up
   // after a moment, and never fights a scroll the user started.
@@ -1239,7 +1256,7 @@ function EmailPane({
       // Only when the card starts low on the screen (a short conversation
       // is fine as it is); keep the bottom of the previous card in sight so
       // it reads as a thread.
-      const top = cardsTopRef.current + cardY;
+      const top = cardFrameTopRef.current + cardsTopRef.current + cardY;
       if (top < viewportHeightRef.current * 0.6) return;
       scrollRef.current?.scrollTo({ y: top - OPENED_CARD_PEEK, animated: false });
     }, 250);
@@ -1249,6 +1266,17 @@ function EmailPane({
     if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
   }, []);
   React.useEffect(() => stopReveal, [stopReveal]);
+  // A flick the body reports while this pane was being dragged was a scroll:
+  // on iOS the drag moves the body under the finger, so the body can't tell
+  // the two apart itself (#185).
+  const [swipeGuard] = React.useState(createPaneSwipeGuard);
+  const onPaneDragBegin = React.useCallback(() => {
+    swipeGuard.noteDrag();
+    stopReveal();
+  }, [swipeGuard, stopReveal]);
+  const onBodySwipe = React.useCallback((dir: 'prev' | 'next', durationMs?: number) => {
+    if (swipeGuard.accept(durationMs)) onSwipe(dir);
+  }, [swipeGuard, onSwipe]);
   React.useEffect(() => {
     if (kbObstruction > 0 && isInputFocused.current) {
       setTimeout(() => {
@@ -1257,19 +1285,22 @@ function EmailPane({
     }
   }, [kbObstruction]);
 
+  // Mark-as-read is scheduled here, not in the state updater: React may run
+  // an updater twice, and the read mark re-renders the viewer, which must
+  // not happen while this pane renders. Collapsing a card before the delay
+  // is up leaves it unread, like swiping away from a message.
   const toggleCard = (mid: string) => {
+    const opening = !(expanded?.has(mid) ?? false);
+    readTimers.get(mid)?.();
+    readTimers.delete(mid);
+    if (opening && mid !== id) {
+      const m = threadId ? memberOf(threadId, mid) : undefined;
+      if (m) readTimers.set(mid, scheduleMarkRead(m));
+    }
     setExpanded((prev) => {
       const next = new Set(prev ?? []);
-      if (next.has(mid)) {
-        next.delete(mid);
-      } else {
-        next.add(mid);
-        const m = threadId ? memberOf(threadId, mid) : undefined;
-        if (m && mid !== id) {
-          readTimers.get(mid)?.();
-          readTimers.set(mid, scheduleMarkRead(m));
-        }
-      }
+      if (opening) next.add(mid);
+      else next.delete(mid);
       return next;
     });
   };
@@ -1320,20 +1351,8 @@ function EmailPane({
     isInputFocused.current = false;
   };
 
-  return (
-    <ScrollView
-      ref={scrollRef}
-      style={styles.scroll}
-      // At least a page tall: a single message's body takes the space below
-      // its header, and the quick reply stays at the bottom however the body
-      // grows or shrinks once it has measured itself.
-      contentContainerStyle={[styles.paneContent, { paddingBottom: bottomPadding }]}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      onScrollBeginDrag={stopReveal}
-      onLayout={(e) => { viewportHeightRef.current = e.nativeEvent.layout.height; }}
-      scrollEnabled={!pinching}
-    >
+  const paneBody = (
+    <>
       {/* Subject block */}
       <View style={styles.subjectBlock}>
         <View style={styles.subjectRow}>
@@ -1380,9 +1399,9 @@ function EmailPane({
           const full = peekDetail(m.id, jmapAccountId);
           const card = (
             <ThreadMessageCard
-              key={m.id}
               bare={!asConversation}
               fill={!asConversation}
+              readingColumn={reading?.column}
               email={full ?? m}
               expanded={open}
               replyActions={cardReplyActions(m, !!full, scheduledIds)}
@@ -1397,7 +1416,7 @@ function EmailPane({
               themeOverride={themeOverrides[m.id] ?? null}
               plainView={plainOverrides[m.id] ?? null}
               onShowFormatted={onShowFormatted}
-              onSwipe={onSwipe}
+              onSwipe={onBodySwipe}
               onZoomChange={onPaneZoom}
               onToggleStar={onToggleStar}
               onAddressPress={onAddressPress}
@@ -1409,9 +1428,20 @@ function EmailPane({
           // open card into view once, like Gmail, instead of opening on the
           // oldest message. Only collapsed rows sit above it, so its place
           // doesn't move as message bodies load.
-          return conversation && m.id === firstOpenId ? (
-            <View key={m.id} onLayout={(e) => revealOpenedCard(e.nativeEvent.layout.y)}>{card}</View>
-          ) : card;
+          // Every card sits in the same wrapper, whichever is the first open
+          // one: a card whose element type changed would remount, and with it
+          // its WebView (a reload and a flash when the conversation arrives).
+          return (
+            <View
+              key={m.id}
+              style={asConversation ? undefined : styles.paneFill}
+              onLayout={conversation && m.id === firstOpenId
+                ? (e) => revealOpenedCard(e.nativeEvent.layout.y)
+                : undefined}
+            >
+              {card}
+            </View>
+          );
         })}
       </View>
 
@@ -1427,6 +1457,29 @@ function EmailPane({
             onBlur={handleQuickReplyBlur}
           />
         )}
+      </View>
+    </>
+  );
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      style={[styles.scroll, reading && styles.readingCardPage]}
+      // At least a page tall: a single message's body takes the space below
+      // its header, and the quick reply stays at the bottom however the body
+      // grows or shrinks once it has measured itself.
+      contentContainerStyle={[styles.paneContent, reading && styles.readingCardPageContent, { paddingBottom: bottomPadding }]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      onScrollBeginDrag={onPaneDragBegin}
+      onLayout={(e) => { viewportHeightRef.current = e.nativeEvent.layout.height; }}
+      scrollEnabled={!pinching}
+    >
+      <View
+        style={reading ? [styles.readingCard, { maxWidth: reading.cardWidth }] : styles.paneFill}
+        onLayout={(e) => { cardFrameTopRef.current = e.nativeEvent.layout.y; }}
+      >
+        {paneBody}
       </View>
       <Watermark />
     </ScrollView>
@@ -1619,14 +1672,14 @@ function MoreMenuSheet({
           )}
           {onRestore && (
             <MoreMenuItem
-              icon={<RotateCcw size={18} color={c.textSecondary} />}
+              icon={<Restore size={18} color={c.textSecondary} />}
               label={t('recover_deleted.restore', 'Restore')}
               onPress={onRestore}
             />
           )}
           {onReportPhishing && (
             <MoreMenuItem
-              icon={<ShieldAlert size={18} color={c.error} />}
+              icon={<FishHook size={18} color={c.error} />}
               label={t('phishing_report.action', 'Report phishing…')}
               onPress={onReportPhishing}
             />
@@ -1645,7 +1698,7 @@ function MoreMenuSheet({
           />
           {hasSender && (
             <MoreMenuItem
-              icon={<UserRoundPlus size={18} color={c.textSecondary} />}
+              icon={<User size={18} color={c.textSecondary} />}
               label={t('email_viewer.sender_actions', 'Sender…')}
               onPress={onSenderActions}
               trailing={<ChevronRight size={16} color={c.textMuted} />}
@@ -1653,7 +1706,7 @@ function MoreMenuSheet({
           )}
           {onRules && (
             <MoreMenuItem
-              icon={<Filter size={18} color={c.textSecondary} />}
+              icon={<FilterCog size={18} color={c.textSecondary} />}
               label={t('context_menu.rules.title', 'Rules')}
               onPress={onRules}
               trailing={<ChevronRight size={16} color={c.textMuted} />}
@@ -1661,7 +1714,7 @@ function MoreMenuSheet({
           )}
           {canExport && (
             <MoreMenuItem
-              icon={<FileInput size={18} color={c.textSecondary} />}
+              icon={<MailForward size={18} color={c.textSecondary} />}
               label={t('email_viewer.forward_as_attachment', 'Forward as attachment')}
               onPress={onForwardAsAttachment}
             />
@@ -1882,7 +1935,7 @@ function makeStyles(c: ThemePalette, typography: ScaledTypography = tokenTypogra
   },
   toolbarAction: {
     flexShrink: 1,
-    minWidth: 48,
+    minWidth: TOOLBAR_ACTION_MIN,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
@@ -1946,6 +1999,17 @@ function makeStyles(c: ThemePalette, typography: ScaledTypography = tokenTypogra
   subjectSpinner: { marginTop: 6 },
   paneContent: { flexGrow: 1 },
   paneFill: { flexGrow: 1 },
+  readingCardPage: { backgroundColor: c.surface },
+  readingCardPageContent: { paddingHorizontal: READING_CARD_GUTTER, paddingTop: READING_CARD_GUTTER },
+  readingCard: {
+    width: '100%',
+    alignSelf: 'center',
+    backgroundColor: c.background,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+  },
   quickReplySlot: { marginTop: 'auto' },
 
   // Loading skeleton
